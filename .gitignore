@@ -1,0 +1,10 @@
+.DS_Store
+._*
+/dist/
+/snapshots/
+/.build/
+*.app/
+*.dmg
+*.zip
+xcuserdata/
+*.xcuserstate
