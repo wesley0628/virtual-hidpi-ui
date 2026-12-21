@@ -18,6 +18,7 @@
 - 为每个分辨率提供 60 Hz 和 120 Hz 选项，应用后读取 macOS 报告的实际刷新率。
 - 选择扩展或镜像模式，从菜单栏切换分辨率、刷新率，或关闭虚拟屏。
 - 保存配置，支持登录时自动启动。切换失败时尝试恢复上次可用的配置。
+- 记住最后一次自定义分辨率。切换到预设、旋转屏幕或重启应用后，可以直接恢复自定义宽高。
 
 本仓库参考的上游版本为 [`dbf32cb`](https://github.com/lawrencehui/virtual-hidpi/commit/dbf32cbdcee92e470dcdcc2cd6491e565c98a100)。显示器引擎由上游 [main.swift](https://github.com/lawrencehui/virtual-hidpi/blob/dbf32cbdcee92e470dcdcc2cd6491e565c98a100/main.swift) 改写为 [Sources/VirtualDisplay.swift](Sources/VirtualDisplay.swift)。[接口头文件](Sources/CGVirtualDisplay.h) 沿用了上游的 [CGVirtualDisplay.h](https://github.com/lawrencehui/virtual-hidpi/blob/dbf32cbdcee92e470dcdcc2cd6491e565c98a100/CGVirtualDisplay.h)，并增加了弱链接声明。
 
@@ -33,6 +34,8 @@ open "dist/Virtual HiDPI.app"
 ```
 
 构建脚本默认编译本机架构。在支持交叉编译的环境中，可运行 `ARCHS="arm64 x86_64" ./build.sh` 生成通用版本。脚本在本地绘制图标和壁纸，并为应用做临时签名。构建产物未经 Apple 公证。
+
+需要 DMG 安装包时运行 `ARCHS="arm64 x86_64" ./package-dmg.sh`，产物会写入 `dist/VirtualHiDPI-1.2.dmg`。
 
 ## 使用
 
@@ -53,7 +56,14 @@ open "dist/Virtual HiDPI.app"
 
 应用没有付费功能，也没有人为设定的分辨率上限。实际可用的模式取决于 macOS、图形硬件、内存和镜像组。2× 模式每帧的像素数是 1× 的四倍，远程桌面的实际帧率还受采集、网络、客户端和接收端屏幕影响。
 
-从 1.0 升至 1.1 时，已有设置会保留，刷新率沿用 60 Hz。先从菜单栏退出旧版，再打开新版即可选择 120 Hz。
+从 1.0 升至 1.2 时，已有设置会保留，刷新率沿用 60 Hz。1.1 中已经保存的自定义分辨率会自动迁移。先从菜单栏退出旧版，再打开新版即可选择 120 Hz。
+
+### 1.2 更新
+
+- 修复自定义分辨率在切换预设后丢失的问题。
+- 自定义宽高会保存到应用配置，编辑器下次打开时自动填回。
+- 菜单栏的「切换分辨率」会保留已保存的自定义尺寸。
+- 应用帮助页的 GitHub 入口改为本项目，菜单栏继续提供上游项目链接。
 
 `CGVirtualDisplay` 是非公开接口，macOS 更新可能改变其行为。
 

@@ -71,8 +71,14 @@ struct DisplayPlan: Equatable, Codable {
     var role: DisplayRole = .extend
     var aspect: Aspect = .wide
     var refreshRate: RefreshRate = .hz60
+    // Remember the last custom size while the user explores presets.
+    var customSize: Resolution?
     var choices: [Resolution] { size.portrait ? aspect.sizes.map(\.flipped) : aspect.sizes }
-    var modes: [Resolution] { [size] + choices.filter { $0 != size } }
+    var modes: [Resolution] {
+        var result = [size] + choices.filter { $0 != size }
+        if let customSize, !result.contains(customSize) { result.append(customSize) }
+        return result
+    }
     var custom: Bool { !choices.contains(size) }
 
     mutating func choose(_ resolution: Resolution) {
@@ -81,6 +87,12 @@ struct DisplayPlan: Equatable, Codable {
         if let matching = Aspect.allCases.first(where: { $0.sizes.contains(landscape) }) {
             aspect = matching
         }
+        if custom { customSize = resolution }
+    }
+
+    mutating func rotate() {
+        size = size.flipped
+        if custom { customSize = size }
     }
 
     mutating func setAspect(_ value: Aspect) {
@@ -98,6 +110,11 @@ extension DisplayPlan {
         role = try values.decode(DisplayRole.self, forKey: .role)
         aspect = try values.decode(Aspect.self, forKey: .aspect)
         refreshRate = try values.decodeIfPresent(RefreshRate.self, forKey: .refreshRate) ?? .hz60
+        customSize = try values.decodeIfPresent(Resolution.self, forKey: .customSize)
+        if customSize?.problem() != nil { customSize = nil }
+        // Migrate a 1.1 configuration whose active size was custom before the
+        // dedicated remembered-size field existed.
+        if customSize == nil && !choices.contains(size) { customSize = size }
     }
 }
 

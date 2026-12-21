@@ -86,7 +86,7 @@ struct HelpView: View {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 50, height: 50)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Virtual HiDPI").font(.system(size: 19, weight: .semibold))
-                    Text("1.1  ·  基于 Lawrence Hui 的 virtual-hidpi").foregroundStyle(.secondary)
+                    Text("1.2  ·  基于 Lawrence Hui 的 virtual-hidpi").foregroundStyle(.secondary)
                 }
             }
             Group {

@@ -26,6 +26,10 @@ struct Tests {
         let old = try! JSONDecoder().decode(DisplayPlan.self, from: legacy)
         verify(old.refreshRate == .hz60 && old.size == Resolution(2560,1600) && old.role == .mirror &&
                old.aspect == .laptop, "read legacy 1.0 settings at 60 Hz")
+        let legacyCustom = Data(#"{"role":"扩展显示器","size":{"width":2456,"height":1228},"aspect":"16:9"}"#.utf8)
+        let migratedCustom = try! JSONDecoder().decode(DisplayPlan.self, from: legacyCustom)
+        verify(migratedCustom.custom && migratedCustom.customSize == Resolution(2456,1228),
+               "migrate a previously active custom size")
         verify(RefreshRate.hz120.matches(119.88) && RefreshRate.hz60.matches(59.94), "fractional timings")
         verify(!RefreshRate.hz120.matches(0) && !RefreshRate.hz120.matches(60) &&
                !RefreshRate.hz120.matches(90), "unknown or wrong rates fail validation")
@@ -55,7 +59,13 @@ struct Tests {
         }
         var plan = DisplayPlan()
         plan.choose(Resolution(3440,1440))
-        verify(plan.custom && plan.modes.count == 6, "additional custom size")
+        verify(plan.custom && plan.customSize == Resolution(3440,1440) && plan.modes.count == 6,
+               "remember additional custom size")
+        plan.choose(.standard)
+        verify(!plan.custom && plan.customSize == Resolution(3440,1440) && plan.modes.contains(Resolution(3440,1440)),
+               "keep custom size while switching to a preset")
+        plan.choose(plan.customSize!)
+        verify(plan.custom && plan.size == Resolution(3440,1440), "restore remembered custom size")
         let backend = FakeDisplay()
         let suite = "local.virtualhidpi.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

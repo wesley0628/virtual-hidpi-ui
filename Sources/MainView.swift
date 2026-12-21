@@ -6,13 +6,19 @@ import ServiceManagement
 typealias ViewState<Value> = SwiftUI.State<Value>
 
 enum Links {
+    static let repository = "https://github.com/wesley0628/virtual-hidpi-ui"
+    static let upstream = "https://github.com/lawrencehui/virtual-hidpi"
+
     static func settings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.Displays-Settings.extension") {
             NSWorkspace.shared.open(url)
         }
     }
     static func project() {
-        NSWorkspace.shared.open(URL(string: "https://github.com/lawrencehui/virtual-hidpi")!)
+        NSWorkspace.shared.open(URL(string: repository)!)
+    }
+    static func upstreamProject() {
+        NSWorkspace.shared.open(URL(string: upstream)!)
     }
 }
 
@@ -157,7 +163,7 @@ struct MainView: View {
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help("选择宽高比")
             .accessibilityLabel("宽高比")
             Button {
-                controller.draft.size = controller.draft.size.flipped
+                controller.draft.rotate()
             } label: {
                 Image(systemName: "rotate.right").font(.system(size: 16, weight: .medium))
                     .frame(width: 29, height: 29).contentShape(Rectangle())
@@ -167,7 +173,7 @@ struct MainView: View {
             Menu {
                 Button("打开系统显示器设置…") { Links.settings() }
                 Button("使用帮助…") { aboutOpen = true }
-                Button("上游开源项目 ↗") { Links.project() }
+                Button("上游开源项目 ↗") { Links.upstreamProject() }
                 Divider()
                 Button("退出 Virtual HiDPI") { NSApp.terminate(nil) }
             } label: {
@@ -190,7 +196,7 @@ struct MainView: View {
                         if index < presets.count {
                             let value = presets[index]
                             Tile(title: value.text, selected: value == draft.size) {
-                                controller.draft.size = value
+                                controller.draft.choose(value)
                             }
                         } else {
                             Tile(title: draft.custom ? draft.size.text : "自定义",
@@ -305,7 +311,9 @@ struct MainView: View {
         .frame(width: Self.size.width, height: Self.size.height)
         .ignoresSafeArea()
         .sheet(isPresented: $customOpen) {
-            ResolutionEditor(initial: controller.draft.size) { controller.draft.choose($0) }
+            ResolutionEditor(initial: controller.draft.customSize ?? controller.draft.size) {
+                controller.draft.choose($0)
+            }
         }
         .sheet(isPresented: $aboutOpen) { HelpView() }
         .alert(item: $controller.notice) { notice in

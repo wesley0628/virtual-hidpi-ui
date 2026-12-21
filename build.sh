@@ -34,5 +34,10 @@ xattr -d com.apple.FinderInfo "$bundle" 2>/dev/null || true
 codesign --force --sign - "$bundle"
 codesign --verify --deep --strict "$bundle"
 ditto --norsrc "$bundle" "$dest/Virtual HiDPI.app"
+# Finder and file-provider metadata can be attached when the bundle is copied
+# into a shared folder. Remove it before final verification and packaging.
+xattr -cr "$dest/Virtual HiDPI.app" 2>/dev/null || true
+xattr -d com.apple.FinderInfo "$dest/Virtual HiDPI.app" 2>/dev/null || true
+xattr -d 'com.apple.fileprovider.fpfs#P' "$dest/Virtual HiDPI.app" 2>/dev/null || true
 codesign --verify --deep "$dest/Virtual HiDPI.app"
 echo "Built $dest/Virtual HiDPI.app"
