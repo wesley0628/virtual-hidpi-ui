@@ -41,6 +41,10 @@ final class Preview: NSObject, NSApplicationDelegate {
             await controller.apply()
             window.appearance = NSAppearance(named: .darkAqua)
             await capture("Dark")
+            controller.draft.choose(Resolution(1512, 982))
+            controller.draft.refreshRate = .hz120
+            window.appearance = NSAppearance(named: .aqua)
+            await capture("MacBook")
             controller.draft.choose(Resolution(2456, 1228))
             controller.draft.refreshRate = .hz60
             window.appearance = NSAppearance(named: .aqua)
@@ -55,6 +59,11 @@ final class Preview: NSObject, NSApplicationDelegate {
                 print("Menu check failed", menu.items.map { ($0.title, $0.submenu?.numberOfItems) })
                 exit(1)
             }
+            controller.saveCustomResolution(Resolution(2456, 1228), name: "自定义测试")
+            menu.update()
+            let modesMenu = menu.item(withTitle: "切换分辨率")?.submenu
+            precondition(modesMenu?.numberOfItems == 7 &&
+                         modesMenu?.item(withTitle: "2456 × 1228  ·  自定义测试") != nil)
             menu.performActionForItem(at: reopen)
             precondition(window.isVisible && controller.running)
             let rates = menu.item(withTitle: "刷新率")!.submenu!
@@ -69,7 +78,7 @@ final class Preview: NSObject, NSApplicationDelegate {
             precondition(controller.live?.rate == 120 && controller.applied?.size == Resolution(1440, 2560))
             menu.performActionForItem(at: menu.indexOfItem(withTitle: "关闭虚拟显示器"))
             precondition(!controller.running)
-            print("PASS — window close, menu restore, mode list, 120 → 60 → 120 Hz and stop")
+            print("PASS — window close, menu restore, mode list, saved custom, 120 → 60 → 120 Hz and stop")
             NSApp.terminate(nil)
         }
     }

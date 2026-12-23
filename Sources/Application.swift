@@ -110,6 +110,16 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return result
     }
 
+    private func modeMenuTitle(for size: Resolution) -> String {
+        if let saved = controller.savedResolution(for: size), let name = saved.displayName {
+            return "\(size.text)  ·  \(name)"
+        }
+        if let preset = Aspect.presetTitle(for: size) {
+            return "\(size.text)  ·  \(preset)"
+        }
+        return size.text
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let live = controller.live.map { "  ·  \($0.size.text)  \($0.hidpi ? "2×" : "1×")  ·  \($0.rateText)" } ?? ""
@@ -120,11 +130,22 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             menu.addItem(item(controller.running ? "关闭虚拟显示器" : "开启虚拟显示器", #selector(toggleScreen)))
             if let current = controller.applied {
                 let sizes = NSMenu(title: "切换分辨率")
-                for value in current.modes.sorted(by: { $0.width < $1.width }) {
-                    let entry = item(value.text, #selector(switchMode(_:)))
+                let baseModes = current.modes.sorted { ($0.width, $0.height) < ($1.width, $1.height) }
+                for value in baseModes {
+                    let entry = item(modeMenuTitle(for: value), #selector(switchMode(_:)))
                     entry.representedObject = value
                     entry.state = value == current.size ? .on : .off
                     sizes.addItem(entry)
+                }
+                let extraSaved = controller.savedResolutions.filter { !baseModes.contains($0.size) }
+                if !extraSaved.isEmpty {
+                    sizes.addItem(.separator())
+                    for saved in extraSaved {
+                        let entry = item(saved.menuTitle, #selector(switchMode(_:)))
+                        entry.representedObject = saved.size
+                        entry.state = saved.size == current.size ? .on : .off
+                        sizes.addItem(entry)
+                    }
                 }
                 menu.addItem(withTitle: "切换分辨率", action: nil, keyEquivalent: "").submenu = sizes
                 let rates = NSMenu(title: "刷新率")

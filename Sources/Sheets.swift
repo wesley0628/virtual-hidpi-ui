@@ -2,14 +2,25 @@ import SwiftUI
 
 struct ResolutionEditor: View {
     @Environment(\.dismiss) private var dismiss
+    @ViewState private var name: String
     @ViewState private var width: String
     @ViewState private var height: String
+    @ViewState private var saveToList: Bool
     @FocusState private var focus: Int?
-    let accept: (Resolution) -> Void
+    let editing: SavedResolution?
+    let existingSaved: [SavedResolution]
+    let accept: (Resolution, String, Bool) -> Void
 
-    init(initial: Resolution, accept: @escaping (Resolution) -> Void) {
-        _width = State(initialValue: String(initial.width))
-        _height = State(initialValue: String(initial.height))
+    init(initial: Resolution,
+         editing: SavedResolution? = nil,
+         existingSaved: [SavedResolution] = [],
+         accept: @escaping (Resolution, String, Bool) -> Void) {
+        _name = ViewState(initialValue: editing?.name ?? "")
+        _width = ViewState(initialValue: String(initial.width))
+        _height = ViewState(initialValue: String(initial.height))
+        _saveToList = ViewState(initialValue: true)
+        self.editing = editing
+        self.existingSaved = existingSaved
         self.accept = accept
     }
 
@@ -19,12 +30,28 @@ struct ResolutionEditor: View {
         return size.problem()
     }
 
-    private func field(_ name: String, value: Binding<String>, index: Int) -> some View {
+    private var hint: String? {
+        guard error == nil, let size else { return nil }
+        if let title = Aspect.presetTitle(for: size) {
+            return "与内置预设「\(title)」尺寸相同"
+        }
+        if let aspect = Aspect.matching(size) {
+            return "与内置 \(aspect.label(portrait: size.portrait)) 预设尺寸相同"
+        }
+        if (editing != nil || saveToList),
+           existingSaved.contains(where: { $0.size == size && $0.id != editing?.id }) {
+            return editing == nil ? "该尺寸已在自定义列表中，保存将更新该项" : "与另一条已保存项尺寸相同，保存后将合并"
+        }
+        return nil
+    }
+
+    private func field(_ label: String, placeholder: String? = nil, value: Binding<String>,
+                       index: Int, fontSize: CGFloat = 17) -> some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(name).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
-            TextField(name, text: value)
+            Text(label).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+            TextField(placeholder ?? label, text: value)
                 .focused($focus, equals: index)
-                .font(.system(size: 17, weight: .medium)).monospacedDigit()
+                .font(.system(size: fontSize, weight: .medium)).monospacedDigit()
                 .textFieldStyle(.plain)
                 .padding(.horizontal, 12).frame(height: 39)
                 .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 9))
@@ -35,8 +62,12 @@ struct ResolutionEditor: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text("自定义分辨率").font(.system(size: 19, weight: .semibold))
+        let shouldSave = editing != nil || saveToList
+        let primaryTitle = editing != nil ? "保存" : (saveToList ? "保存并使用" : "确定")
+        let primaryWidth: CGFloat = (editing == nil && saveToList) ? 106 : 90
+        return VStack(alignment: .leading, spacing: 18) {
+            Text(editing == nil ? "自定义分辨率" : "编辑自定义分辨率")
+                .font(.system(size: 19, weight: .semibold))
             HStack(alignment: .bottom, spacing: 10) {
                 field("桌面宽度", value: $width, index: 1)
                 Button {
@@ -49,31 +80,47 @@ struct ResolutionEditor: View {
                 .buttonStyle(.plain).help("交换宽高").accessibilityLabel("交换宽高")
                 field("桌面高度", value: $height, index: 2)
             }
-            HStack(spacing: 6) {
-                if let error {
-                    Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
-                    Text(error)
-                } else if let size {
-                    Image(systemName: "display").foregroundStyle(Color.action)
-                    Text("2× 渲染像素")
-                    Text(size.pixels.text).monospacedDigit().fontWeight(.medium).foregroundStyle(.primary)
+            if shouldSave {
+                field("名称（可选）", placeholder: "例如：带鱼屏、外接副屏", value: $name, index: 3, fontSize: 14)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    if let error {
+                        Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
+                        Text(error)
+                    } else if let size {
+                        Image(systemName: "display").foregroundStyle(Color.action)
+                        Text("2× 渲染像素")
+                        Text(size.pixels.text).monospacedDigit().fontWeight(.medium).foregroundStyle(.primary)
+                    }
+                }
+                .font(.system(size: 13)).foregroundStyle(.secondary).frame(minHeight: 20)
+                if let hint {
+                    Text(hint)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .font(.system(size: 13)).foregroundStyle(.secondary).frame(minHeight: 22)
+            if editing == nil {
+                Toggle("保存到自定义列表", isOn: $saveToList)
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 13))
+            }
             HStack(spacing: 10) {
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                     .buttonStyle(ActionStyle(secondary: true, height: 35)).frame(width: 80)
-                Button("确定") {
+                Button(primaryTitle) {
                     guard let size, error == nil else { return }
-                    accept(size)
+                    accept(size, shouldSave ? name : "", shouldSave)
                     dismiss()
                 }
-                .buttonStyle(ActionStyle(height: 35)).frame(width: 90)
+                .buttonStyle(ActionStyle(height: 35)).frame(width: primaryWidth)
                 .keyboardShortcut(.defaultAction).disabled(error != nil)
             }
         }
-        .padding(26).frame(width: 388)
+        .padding(26).frame(width: 404)
         .onAppear { focus = 1 }
     }
 }
@@ -86,7 +133,7 @@ struct HelpView: View {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 50, height: 50)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Virtual HiDPI").font(.system(size: 19, weight: .semibold))
-                    Text("1.2  ·  基于 Lawrence Hui 的 virtual-hidpi").foregroundStyle(.secondary)
+                    Text("1.3  ·  基于 Lawrence Hui 的 virtual-hidpi").foregroundStyle(.secondary)
                 }
             }
             Group {

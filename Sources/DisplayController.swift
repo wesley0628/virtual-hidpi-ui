@@ -14,6 +14,7 @@ final class DisplayController: ObservableObject {
     @Published var draft: DisplayPlan {
         didSet { if !busy && applied == nil { save(draft) } }
     }
+    @Published private(set) var savedResolutions: [SavedResolution]
     @Published private(set) var applied: DisplayPlan?
     @Published private(set) var live: LiveMode?
     @Published private(set) var busy = false
@@ -27,6 +28,7 @@ final class DisplayController: ObservableObject {
     @Published var notice: Notice?
     @Published private(set) var warning: String?
     var stateChanged: (() -> Void)?
+    private static let savedResolutionsKey = "savedResolutions"
     private let backend: DisplayBackend
     private let defaults: UserDefaults?
     private var changeTask: Task<Void, Never>?
@@ -47,18 +49,93 @@ final class DisplayController: ObservableObject {
     init(backend: DisplayBackend, defaults: UserDefaults? = .standard) {
         self.backend = backend
         self.defaults = defaults
+        let loadedDraft: DisplayPlan
         if let data = defaults?.data(forKey: "configuration"),
            let config = try? JSONDecoder().decode(DisplayPlan.self, from: data), config.size.problem() == nil {
-            draft = config
+            loadedDraft = config
         } else {
-            draft = DisplayPlan()
+            loadedDraft = DisplayPlan()
+        }
+        draft = loadedDraft
+        var migratedSaved = false
+        if let data = defaults?.data(forKey: Self.savedResolutionsKey),
+           let decoded = try? JSONDecoder().decode([SavedResolution].self, from: data) {
+            var seen = Set<Resolution>()
+            savedResolutions = decoded.compactMap { entry in
+                guard entry.size.problem() == nil, seen.insert(entry.size).inserted else { return nil }
+                return SavedResolution(id: entry.id, name: entry.name, size: entry.size)
+            }
+        } else if let legacyCustom = loadedDraft.customSize,
+                  legacyCustom.problem() == nil,
+                  Aspect.matching(legacyCustom) == nil {
+            // Migrate the remembered 1.2 custom resolution into the saved custom list.
+            savedResolutions = [SavedResolution(size: legacyCustom)]
+            migratedSaved = true
+        } else {
+            savedResolutions = []
         }
         keepHiDPI = defaults?.object(forKey: "keepHiDPI") as? Bool ?? true
+        if migratedSaved { saveSavedResolutions() }
         backend.didEnd = { [weak self] in self?.unexpectedStop() }
     }
 
     private func save(_ config: DisplayPlan) {
         if let data = try? JSONEncoder().encode(config) { defaults?.set(data, forKey: "configuration") }
+    }
+
+    private func saveSavedResolutions() {
+        if let data = try? JSONEncoder().encode(savedResolutions) {
+            defaults?.set(data, forKey: Self.savedResolutionsKey)
+        }
+    }
+
+    func savedResolution(for size: Resolution) -> SavedResolution? {
+        savedResolutions.first { $0.size == size }
+    }
+
+    @discardableResult
+    func saveCustomResolution(_ size: Resolution, name: String = "", editing id: UUID? = nil) -> SavedResolution? {
+        guard size.problem() == nil else { return nil }
+        let cleanName = SavedResolution.normalizeName(name)
+        let saved: SavedResolution
+        if let id, let index = savedResolutions.firstIndex(where: { $0.id == id }) {
+            let previousSize = savedResolutions[index].size
+            savedResolutions[index].size = size
+            savedResolutions[index].name = cleanName
+            savedResolutions.removeAll { $0.id != id && $0.size == size }
+            saved = savedResolutions.first(where: { $0.id == id }) ?? SavedResolution(id: id, name: cleanName, size: size)
+            if draft.size == previousSize && previousSize != size {
+                draft.choose(size)
+            }
+        } else if let existingIndex = savedResolutions.firstIndex(where: { $0.size == size }) {
+            if !cleanName.isEmpty {
+                savedResolutions[existingIndex].name = cleanName
+            }
+            saved = savedResolutions[existingIndex]
+        } else {
+            let entry = SavedResolution(name: cleanName, size: size)
+            savedResolutions.append(entry)
+            saved = entry
+        }
+        saveSavedResolutions()
+        stateChanged?()
+        return saved
+    }
+
+    func deleteCustomResolution(_ id: UUID) {
+        guard let index = savedResolutions.firstIndex(where: { $0.id == id }) else { return }
+        let removed = savedResolutions.remove(at: index)
+        saveSavedResolutions()
+        let fallback = savedResolutions.last?.size
+        if var current = applied, current.customSize == removed.size && current.size != removed.size {
+            current.customSize = fallback
+            applied = current
+            save(current)
+        }
+        if draft.customSize == removed.size && draft.size != removed.size {
+            draft.customSize = fallback
+        }
+        stateChanged?()
     }
 
     func refreshLogin() {

@@ -49,45 +49,107 @@ struct ActionStyle: ButtonStyle {
     }
 }
 
+private struct TileIconButton: View {
+    let symbol: String
+    let tint: Color
+    let help: String
+    let action: () -> Void
+    @ViewState private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(hovering ? tint : Color.secondary)
+                .frame(width: 21, height: 21)
+                .background(
+                    Circle().fill(hovering ? tint.opacity(0.14) : Color.primary.opacity(0.06))
+                )
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(help)
+        .accessibilityLabel(help)
+    }
+}
+
 private struct Tile: View {
     let title: String
+    var subtitle: String? = nil
     let selected: Bool
     var custom = false
+    var helpText: String? = nil
+    var onEdit: (() -> Void)? = nil
+    var onDelete: (() -> Void)? = nil
     let action: () -> Void
     @ViewState private var hovering = false
     @Environment(\.colorScheme) private var scheme
 
+    private var hasActions: Bool { onEdit != nil || onDelete != nil }
+    private var showActions: Bool { hasActions && hovering }
+
     var body: some View {
         let blue = scheme == .dark ? Color(hex: 0x55aaff) : Color(hex: 0x0673e8)
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        Button(action: action) {
-            HStack(spacing: 7) {
-                if custom && !selected {
-                    Image(systemName: "plus").font(.system(size: 13, weight: .medium))
+        let leadingPad: CGFloat = showActions ? 10 : (selected ? 29 : 9)
+        let trailingPad: CGFloat = showActions ? 52 : (selected ? 29 : 9)
+        return ZStack(alignment: .trailing) {
+            Button(action: action) {
+                Group {
+                    if let subtitle {
+                        VStack(spacing: 1.5) {
+                            Text(title)
+                                .font(.system(size: 13, weight: selected ? .semibold : .medium))
+                                .lineLimit(1).minimumScaleFactor(0.7)
+                            Text(subtitle)
+                                .font(.system(size: 11.5, weight: .regular))
+                                .monospacedDigit()
+                                .foregroundStyle(selected ? blue.opacity(0.84) : Color.secondary)
+                                .lineLimit(1).minimumScaleFactor(0.75)
+                        }
+                    } else {
+                        HStack(spacing: 7) {
+                            if custom && !selected {
+                                Image(systemName: "plus").font(.system(size: 13, weight: .medium))
+                            }
+                            Text(title).font(.system(size: 15, weight: selected ? .semibold : .medium))
+                                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.57)
+                        }
+                    }
                 }
-                Text(title).font(.system(size: 15, weight: selected ? .semibold : .medium))
-                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.57)
+                .padding(.leading, leadingPad)
+                .padding(.trailing, trailingPad)
+                .frame(maxWidth: .infinity).frame(height: 44)
+                .foregroundStyle(selected ? blue : Color.primary.opacity(custom ? 0.70 : 0.86))
+                .background(shape.fill(selected ? Color.action.opacity(scheme == .dark ? 0.17 : 0.073) :
+                                       Color.primary.opacity(hovering ? 0.048 : 0.012)))
+                .overlay(shape.strokeBorder(selected ? Color.action : Color.primary.opacity(hovering ? 0.27 : 0.14),
+                                            lineWidth: selected ? 1.65 : 1))
+                .contentShape(shape)
             }
-            .padding(.horizontal, selected ? 29 : 9)
-            .frame(maxWidth: .infinity).frame(height: 44)
-            .foregroundStyle(selected ? blue : Color.primary.opacity(custom ? 0.70 : 0.86))
-            .background(shape.fill(selected ? Color.action.opacity(scheme == .dark ? 0.17 : 0.073) :
-                                   Color.primary.opacity(hovering ? 0.048 : 0.012)))
-            .overlay(shape.strokeBorder(selected ? Color.action : Color.primary.opacity(hovering ? 0.27 : 0.14),
-                                        lineWidth: selected ? 1.65 : 1))
-            .overlay(alignment: .trailing) {
-                if selected {
-                    Image(systemName: custom ? "pencil" : "checkmark.circle.fill")
-                        .font(.system(size: 15, weight: .medium)).foregroundStyle(blue)
-                        .padding(.trailing, 10)
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .help(helpText ?? (custom ? "输入自定义宽度和高度" : "选择 \(title)"))
+
+            if showActions {
+                HStack(spacing: 2) {
+                    if let onEdit {
+                        TileIconButton(symbol: "pencil", tint: blue, help: "编辑自定义分辨率", action: onEdit)
+                    }
+                    if let onDelete {
+                        TileIconButton(symbol: "xmark", tint: .red, help: "删除自定义分辨率", action: onDelete)
+                    }
                 }
+                .padding(.trailing, 6)
+            } else if selected {
+                Image(systemName: custom ? "pencil" : "checkmark.circle.fill")
+                    .font(.system(size: 15, weight: .medium)).foregroundStyle(blue)
+                    .padding(.trailing, 10)
+                    .allowsHitTesting(false)
             }
-            .contentShape(shape)
         }
-        .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(custom ? "输入自定义宽度和高度" : "选择 \(title)")
     }
 }
 
@@ -125,43 +187,114 @@ private struct SettingRow<Content: View>: View {
     }
 }
 
+private struct EditorSession: Identifiable {
+    let id = UUID()
+    let initial: Resolution
+    let editing: SavedResolution?
+}
+
+private enum CustomTileItem: Identifiable {
+    case saved(SavedResolution)
+    case unsaved(Resolution)
+    case add
+
+    var id: String {
+        switch self {
+        case .saved(let entry): return "saved-\(entry.id.uuidString)"
+        case .unsaved(let size): return "unsaved-\(size.width)x\(size.height)"
+        case .add: return "add"
+        }
+    }
+}
+
+private struct CustomTileRow: Identifiable {
+    let id: String
+    let items: [CustomTileItem]
+
+    init(_ items: [CustomTileItem]) {
+        self.items = items
+        self.id = items.map(\.id).joined(separator: "|")
+    }
+}
+
 struct MainView: View {
     @ObservedObject var controller: DisplayController
     @Environment(\.colorScheme) private var scheme
-    @ViewState private var customOpen = false
+    @ViewState private var viewingCustom: Bool
+    @ViewState private var editorSession: EditorSession?
     @ViewState private var aboutOpen = false
     static let size = NSSize(width: 800, height: 550)
+
+    init(controller: DisplayController) {
+        _controller = ObservedObject(wrappedValue: controller)
+        _viewingCustom = ViewState(initialValue: controller.draft.custom)
+    }
+
+    private var categoryTitle: String {
+        if viewingCustom || controller.draft.custom { return "自定义" }
+        return controller.draft.aspect.label(portrait: controller.draft.size.portrait)
+    }
+
+    private var activeUnsavedCustom: Resolution? {
+        let size = controller.draft.size
+        guard controller.draft.custom, controller.savedResolution(for: size) == nil else { return nil }
+        return size
+    }
+
+    private func openNewCustomEditor() {
+        let initial = controller.draft.custom ? controller.draft.size : (controller.draft.customSize ?? controller.draft.size)
+        editorSession = EditorSession(initial: initial, editing: nil)
+    }
 
     private var header: some View {
         HStack(spacing: 10) {
             Text("分辨率").font(.system(size: 21, weight: .semibold))
             Spacer()
             Menu {
-                ForEach(Aspect.allCases, id: \.self) { aspect in
+                ForEach(Aspect.standardCases, id: \.self) { aspect in
                     Button {
+                        viewingCustom = false
                         controller.draft.setAspect(aspect)
                     } label: {
                         let name = aspect.label(portrait: controller.draft.size.portrait)
-                        if controller.draft.aspect == aspect && !controller.draft.custom {
+                        if !viewingCustom && !controller.draft.custom && controller.draft.aspect == aspect {
                             Label(name, systemImage: "checkmark")
                         } else { Text(name) }
                     }
                 }
                 Divider()
-                Button("自定义分辨率…") { customOpen = true }
+                Button {
+                    viewingCustom = false
+                    controller.draft.setAspect(.macbook)
+                } label: {
+                    let name = Aspect.macbook.label(portrait: controller.draft.size.portrait)
+                    if !viewingCustom && !controller.draft.custom && controller.draft.aspect == .macbook {
+                        Label(name, systemImage: "checkmark")
+                    } else { Text(name) }
+                }
+                Divider()
+                Button {
+                    viewingCustom = true
+                } label: {
+                    let count = controller.savedResolutions.count
+                    let name = count > 0 ? "自定义（\(count)）" : "自定义"
+                    if viewingCustom || controller.draft.custom {
+                        Label(name, systemImage: "checkmark")
+                    } else { Text(name) }
+                }
+                Button("添加自定义分辨率…") { openNewCustomEditor() }
             } label: {
                 HStack(spacing: 8) {
-                    Text(controller.draft.custom ? "自定义" :
-                            controller.draft.aspect.label(portrait: controller.draft.size.portrait))
-                        .font(.system(size: 13, weight: .medium))
+                    Text(categoryTitle).font(.system(size: 13, weight: .medium))
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
                 }
                 .padding(.horizontal, 11).frame(height: 29)
                 .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
                 .contentShape(Rectangle())
             }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().help("选择宽高比")
-            .accessibilityLabel("宽高比")
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .help("选择分辨率预设或已保存的自定义分辨率")
+            .accessibilityLabel("分辨率预设")
             Button {
                 controller.draft.rotate()
             } label: {
@@ -185,26 +318,162 @@ struct MainView: View {
         }.frame(height: 32)
     }
 
-    private var tiles: some View {
+    private func presetTile(_ preset: ResolutionPreset, selected: Bool) -> some View {
+        if let label = preset.title {
+            return Tile(
+                title: label,
+                subtitle: preset.size.text,
+                selected: selected,
+                helpText: "选择 \(label)（\(preset.size.text)，2× 渲染像素 \(preset.size.pixels.text)）"
+            ) {
+                controller.draft.choose(preset.size)
+            }
+        }
+        return Tile(
+            title: preset.size.text,
+            selected: selected,
+            helpText: "选择 \(preset.size.text)（2× 渲染像素 \(preset.size.pixels.text)）"
+        ) {
+            controller.draft.choose(preset.size)
+        }
+    }
+
+    private func addOrActiveCustomTile(draft: DisplayPlan) -> some View {
+        Tile(
+            title: draft.custom ? draft.size.text : "自定义",
+            selected: draft.custom,
+            custom: true,
+            helpText: draft.custom ? "编辑或保存当前自定义分辨率" : "添加自定义分辨率"
+        ) {
+            if draft.custom, let saved = controller.savedResolution(for: draft.size) {
+                editorSession = EditorSession(initial: saved.size, editing: saved)
+            } else {
+                openNewCustomEditor()
+            }
+        }
+    }
+
+    private var presetTiles: some View {
         let draft = controller.draft
-        let presets = draft.choices
+        let presets = draft.presetChoices
+        let rows: [[ResolutionPreset]] = stride(from: 0, to: presets.count, by: 2).map { index in
+            Array(presets[index..<min(index + 2, presets.count)])
+        }
+        let needsOwnCustomRow = presets.count % 2 == 0
         return VStack(spacing: 10) {
-            ForEach(0..<3, id: \.self) { row in
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 HStack(spacing: 10) {
-                    ForEach(0..<2, id: \.self) { col in
-                        let index = row*2 + col
-                        if index < presets.count {
-                            let value = presets[index]
-                            Tile(title: value.text, selected: value == draft.size) {
-                                controller.draft.choose(value)
-                            }
-                        } else {
-                            Tile(title: draft.custom ? draft.size.text : "自定义",
-                                 selected: draft.custom, custom: true) { customOpen = true }
-                        }
+                    ForEach(row, id: \.size) { preset in
+                        presetTile(preset, selected: preset.size == draft.size)
+                    }
+                    if row.count == 1 {
+                        addOrActiveCustomTile(draft: draft)
                     }
                 }
             }
+            if needsOwnCustomRow {
+                addOrActiveCustomTile(draft: draft)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func customTile(_ item: CustomTileItem) -> some View {
+        switch item {
+        case .saved(let entry):
+            let selected = entry.size == controller.draft.size
+            let editAction: () -> Void = {
+                editorSession = EditorSession(initial: entry.size, editing: entry)
+            }
+            let deleteAction: () -> Void = {
+                controller.deleteCustomResolution(entry.id)
+            }
+            Tile(
+                title: entry.displayName ?? entry.size.text,
+                subtitle: entry.displayName == nil ? nil : entry.size.text,
+                selected: selected,
+                helpText: entry.displayName.map {
+                    "选择 \($0)（\(entry.size.text)，2× 渲染像素 \(entry.size.pixels.text)）"
+                } ?? "选择 \(entry.size.text)（2× 渲染像素 \(entry.size.pixels.text)）",
+                onEdit: editAction,
+                onDelete: deleteAction
+            ) {
+                controller.draft.choose(entry.size)
+            }
+            .contextMenu {
+                Button("编辑…", action: editAction)
+                Button("删除", role: .destructive, action: deleteAction)
+            }
+        case .unsaved(let size):
+            Tile(
+                title: size.text,
+                subtitle: "未保存 · 点击保存",
+                selected: true,
+                custom: true,
+                helpText: "当前使用未保存的自定义分辨率，点击可保存或修改"
+            ) {
+                editorSession = EditorSession(initial: size, editing: nil)
+            }
+        case .add:
+            Tile(
+                title: "自定义",
+                selected: false,
+                custom: true,
+                helpText: "添加并保存新的自定义分辨率"
+            ) {
+                openNewCustomEditor()
+            }
+        }
+    }
+
+    private var customTiles: some View {
+        let saved = controller.savedResolutions
+        let unsaved = activeUnsavedCustom
+        return Group {
+            if saved.isEmpty && unsaved == nil {
+                VStack(spacing: 10) {
+                    Text("还没有保存的自定义分辨率")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                    Tile(title: "添加自定义分辨率", selected: false, custom: true,
+                         helpText: "添加并保存自定义宽度和高度") {
+                        openNewCustomEditor()
+                    }
+                    .frame(width: 220)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 152)
+            } else {
+                let items: [CustomTileItem] =
+                    (unsaved.map { [CustomTileItem.unsaved($0)] } ?? []) +
+                    saved.map(CustomTileItem.saved) +
+                    [.add]
+                let rows: [CustomTileRow] = stride(from: 0, to: items.count, by: 2).map { index in
+                    CustomTileRow(Array(items[index..<min(index + 2, items.count)]))
+                }
+                ScrollView(.vertical, showsIndicators: rows.count > 3) {
+                    VStack(spacing: 10) {
+                        ForEach(rows) { row in
+                            HStack(spacing: 10) {
+                                ForEach(row.items) { item in
+                                    customTile(item)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.vertical, 1)
+                }
+                .frame(height: 152)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var tiles: some View {
+        if viewingCustom {
+            customTiles
+        } else {
+            presetTiles
         }
     }
 
@@ -310,9 +579,34 @@ struct MainView: View {
         .tint(.action)
         .frame(width: Self.size.width, height: Self.size.height)
         .ignoresSafeArea()
-        .sheet(isPresented: $customOpen) {
-            ResolutionEditor(initial: controller.draft.customSize ?? controller.draft.size) {
-                controller.draft.choose($0)
+        .onChange(of: controller.draft.size) { newSize in
+            if controller.draft.custom {
+                if controller.savedResolution(for: newSize) != nil {
+                    viewingCustom = true
+                }
+            } else if controller.savedResolution(for: newSize) == nil {
+                viewingCustom = false
+            }
+        }
+        .sheet(item: $editorSession) { session in
+            ResolutionEditor(
+                initial: session.initial,
+                editing: session.editing,
+                existingSaved: controller.savedResolutions
+            ) { size, name, save in
+                if let editing = session.editing {
+                    controller.saveCustomResolution(size, name: name, editing: editing.id)
+                    viewingCustom = true
+                } else if save {
+                    controller.saveCustomResolution(size, name: name)
+                    controller.draft.choose(size)
+                    viewingCustom = true
+                } else {
+                    controller.draft.choose(size)
+                    if !controller.draft.custom {
+                        viewingCustom = false
+                    }
+                }
             }
         }
         .sheet(isPresented: $aboutOpen) { HelpView() }
