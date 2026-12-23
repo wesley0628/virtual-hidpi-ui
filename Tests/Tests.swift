@@ -30,6 +30,10 @@ struct Tests {
         let migratedCustom = try! JSONDecoder().decode(DisplayPlan.self, from: legacyCustom)
         verify(migratedCustom.custom && migratedCustom.customSize == Resolution(2456,1228),
                "migrate a previously active custom size")
+        let legacyMacBook = Data(#"{"role":"扩展显示器","size":{"width":1512,"height":982},"aspect":"16:9","customSize":{"width":1512,"height":982}}"#.utf8)
+        let migratedMacBook = try! JSONDecoder().decode(DisplayPlan.self, from: legacyMacBook)
+        verify(!migratedMacBook.custom && migratedMacBook.aspect == .macbook && migratedMacBook.customSize == nil,
+               "recognize former custom MacBook size as built-in MacBook preset")
         verify(RefreshRate.hz120.matches(119.88) && RefreshRate.hz60.matches(59.94), "fractional timings")
         verify(!RefreshRate.hz120.matches(0) && !RefreshRate.hz120.matches(60) &&
                !RefreshRate.hz120.matches(90), "unknown or wrong rates fail validation")
@@ -38,19 +42,43 @@ struct Tests {
                "same size at a different refresh rate requires a real mode change")
         verify(!LiveMode(size: .standard, pixels: .standard, rate: 120).matches(size: .standard, rate: .hz120),
                "1× does not satisfy a 120 Hz HiDPI request")
+        let allPresetSizes = Aspect.allCases.flatMap(\.sizes)
+        verify(Set(allPresetSizes).count == allPresetSizes.count, "preset sizes are unique across all groups")
+        verify(Aspect.macbook.presets == [
+            ResolutionPreset(1280, 832, title: "MacBook Air 13\""),
+            ResolutionPreset(1440, 932, title: "MacBook Air 15\""),
+            ResolutionPreset(1512, 982, title: "MacBook Pro 14\""),
+            ResolutionPreset(1728, 1117, title: "MacBook Pro 16\"")
+        ], "MacBook presets use half of each panel's native pixel resolution")
+        verify(Aspect.macbook.sizes.map(\.pixels) == [
+            Resolution(2560, 1664), Resolution(2880, 1864),
+            Resolution(3024, 1964), Resolution(3456, 2234)
+        ], "MacBook 2× HiDPI pixel resolutions match Apple specs")
+        verify(Aspect.macbook.label(portrait: false) == "MacBook" &&
+               Aspect.macbook.label(portrait: true) == "MacBook 竖屏", "MacBook labels")
         for group in Aspect.allCases {
-            let ratio = group.rawValue.split(separator: ":").map { Int($0)! }
-            verify(group.sizes.count == 5, "five choices")
+            if group.isRatio {
+                let ratio = group.rawValue.split(separator: ":").map { Int($0)! }
+                verify(group.sizes.count == 5, "five choices")
+                for size in group.sizes {
+                    verify(size.width*ratio[1] == size.height*ratio[0], "preset aspect")
+                }
+            } else {
+                verify(group.sizes.count == 4, "four MacBook choices")
+            }
             for size in group.sizes {
-                verify(size.width*ratio[1] == size.height*ratio[0], "preset aspect")
                 for orientation in [size,size.flipped] {
                     var plan = DisplayPlan()
                     plan.refreshRate = .hz120
                     plan.choose(orientation)
                     verify(plan.aspect == group, "recognized preset")
                     verify(plan.choices.contains(orientation), "orientation")
-                    verify(plan.modes.first == orientation && plan.modes.count == 5 &&
-                           Set(plan.modes).count == 5, "requested mode first, no duplicates")
+                    verify(plan.modes.first == orientation && plan.modes.count == group.sizes.count &&
+                           Set(plan.modes).count == group.sizes.count, "requested mode first, no duplicates")
+                    plan.setAspect(.macbook)
+                    verify(plan.aspect == .macbook && plan.refreshRate == .hz120 &&
+                           plan.size.portrait == orientation.portrait && !plan.custom,
+                           "switch safely to MacBook group preserving orientation and refresh rate")
                     plan.setAspect(.photo)
                     verify(plan.refreshRate == .hz120, "keep refresh rate through aspect and orientation choices")
                     verify(plan.size.portrait == orientation.portrait, "changing group preserves orientation")
@@ -153,6 +181,58 @@ struct Tests {
         await controller.apply()
         backend.didEnd?()
         verify(!controller.running && controller.notice != nil && controller.live == nil, "unexpected termination")
+
+        let savedSuite = "local.virtualhidpi.saved.\(UUID().uuidString)"
+        let savedDefaults = UserDefaults(suiteName: savedSuite)!
+        defer { savedDefaults.removePersistentDomain(forName: savedSuite) }
+        savedDefaults.set(legacyCustom, forKey: "configuration")
+        let migratedController = DisplayController(backend: FakeDisplay(), defaults: savedDefaults)
+        verify(migratedController.savedResolutions.count == 1 &&
+               migratedController.savedResolutions.first?.size == Resolution(2456, 1228),
+               "migrate 1.2 remembered custom size into saved custom list")
+        let migratedID = migratedController.savedResolutions[0].id
+        migratedController.deleteCustomResolution(migratedID)
+        verify(migratedController.savedResolutions.isEmpty, "delete migrated custom resolution")
+        let afterDelete = DisplayController(backend: FakeDisplay(), defaults: savedDefaults)
+        verify(afterDelete.savedResolutions.isEmpty, "empty saved list stays empty after reload")
+        verify(afterDelete.saveCustomResolution(Resolution(0, 1080), name: "无效") == nil,
+               "reject invalid saved custom resolution")
+        let runningBackend = FakeDisplay()
+        let savedController = DisplayController(backend: runningBackend, defaults: savedDefaults)
+        savedController.draft.choose(.standard)
+        await savedController.apply()
+        verify(savedController.running && !savedController.dirty, "running before managing saved list")
+        let firstSaved = savedController.saveCustomResolution(Resolution(3440, 1440), name: " 带鱼屏 ")
+        let secondSaved = savedController.saveCustomResolution(Resolution(2048, 1280))
+        verify(firstSaved != nil && firstSaved?.name == "带鱼屏" && secondSaved != nil,
+               "save multiple named and unnamed custom resolutions")
+        verify(!savedController.dirty, "saving custom resolutions while running does not dirty active display")
+        let reloadedSaved = DisplayController(backend: FakeDisplay(), defaults: savedDefaults)
+        verify(reloadedSaved.savedResolutions.map(\.size) == [Resolution(3440, 1440), Resolution(2048, 1280)] &&
+               reloadedSaved.savedResolutions.map(\.name) == ["带鱼屏", ""],
+               "persist saved custom resolutions immediately across restarts")
+        let deduped = savedController.saveCustomResolution(Resolution(3440, 1440), name: "办公室带鱼屏")
+        verify(deduped?.id == firstSaved?.id && savedController.savedResolutions.count == 2 &&
+               savedController.savedResolutions[0].name == "办公室带鱼屏",
+               "deduplicate identical custom size and update its name")
+        savedController.draft.choose(Resolution(2048, 1280))
+        let edited = savedController.saveCustomResolution(Resolution(2304, 1440), name: "副屏", editing: secondSaved!.id)
+        verify(edited?.size == Resolution(2304, 1440) && edited?.name == "副屏" &&
+               savedController.draft.size == Resolution(2304, 1440),
+               "editing the currently selected saved resolution updates draft size")
+        let merged = savedController.saveCustomResolution(Resolution(3440, 1440), name: "合并项", editing: secondSaved!.id)
+        verify(merged?.id == secondSaved?.id && savedController.savedResolutions.count == 1 &&
+               savedController.savedResolutions[0].name == "合并项",
+               "editing into an existing saved size merges duplicates cleanly")
+        savedController.draft.choose(.standard)
+        await savedController.apply()
+        verify(!savedController.dirty, "clean after switching back to standard")
+        savedController.deleteCustomResolution(secondSaved!.id)
+        verify(savedController.savedResolutions.isEmpty && !savedController.dirty &&
+               savedController.applied?.customSize == nil && savedController.draft.customSize == nil,
+               "deleting unused saved custom resolution clears customSize without dirtying display")
+        savedController.stop()
+
         verify(VirtualDisplay.available, "Virtual display classes available on this host")
         print("PASS — \(count) checks. No displays created.")
     }

@@ -14,11 +14,11 @@
 
 本项目保留了上游的虚拟屏创建和 HiDPI 恢复逻辑，并用 SwiftUI 和 AppKit 增加了以下功能。
 
-- 在控制面板预览桌面尺寸和渲染像素，从 5 组宽高比、25 个横屏预设中选择，或输入自定义尺寸。
+- 在控制面板预览桌面尺寸和渲染像素，从 5 组常用宽高比、MacBook 预设（Air 13"/15"、Pro 14"/16" 的 2× HiDPI 逻辑分辨率）中选择，或输入自定义尺寸。
 - 为每个分辨率提供 60 Hz 和 120 Hz 选项，应用后读取 macOS 报告的实际刷新率。
 - 选择扩展或镜像模式，从菜单栏切换分辨率、刷新率，或关闭虚拟屏。
 - 保存配置，支持登录时自动启动。切换失败时尝试恢复上次可用的配置。
-- 记住最后一次自定义分辨率。切换到预设、旋转屏幕或重启应用后，可以直接恢复自定义宽高。
+- 支持保存、命名、编辑和删除多个自定义分辨率，随时在控制面板「自定义」分类或菜单栏快速切换。
 
 本仓库参考的上游版本为 [`dbf32cb`](https://github.com/lawrencehui/virtual-hidpi/commit/dbf32cbdcee92e470dcdcc2cd6491e565c98a100)。显示器引擎由上游 [main.swift](https://github.com/lawrencehui/virtual-hidpi/blob/dbf32cbdcee92e470dcdcc2cd6491e565c98a100/main.swift) 改写为 [Sources/VirtualDisplay.swift](Sources/VirtualDisplay.swift)。[接口头文件](Sources/CGVirtualDisplay.h) 沿用了上游的 [CGVirtualDisplay.h](https://github.com/lawrencehui/virtual-hidpi/blob/dbf32cbdcee92e470dcdcc2cd6491e565c98a100/CGVirtualDisplay.h)，并增加了弱链接声明。
 
@@ -35,7 +35,7 @@ open "dist/Virtual HiDPI.app"
 
 构建脚本默认编译本机架构。在支持交叉编译的环境中，可运行 `ARCHS="arm64 x86_64" ./build.sh` 生成通用版本。脚本在本地绘制图标和壁纸，并为应用做临时签名。构建产物未经 Apple 公证。
 
-需要 DMG 安装包时运行 `ARCHS="arm64 x86_64" ./package-dmg.sh`，产物会写入 `dist/VirtualHiDPI-1.2.dmg`。
+需要 DMG 安装包时运行 `ARCHS="arm64 x86_64" ./package-dmg.sh`，产物会写入 `dist/VirtualHiDPI-1.3.dmg`。
 
 ## 使用
 
@@ -56,7 +56,13 @@ open "dist/Virtual HiDPI.app"
 
 应用没有付费功能，也没有人为设定的分辨率上限。实际可用的模式取决于 macOS、图形硬件、内存和镜像组。2× 模式每帧的像素数是 1× 的四倍，远程桌面的实际帧率还受采集、网络、客户端和接收端屏幕影响。
 
-从 1.0 升至 1.2 时，已有设置会保留，刷新率沿用 60 Hz。1.1 中已经保存的自定义分辨率会自动迁移。先从菜单栏退出旧版，再打开新版即可选择 120 Hz。
+从旧版升至 1.3 时，已有设置会保留。1.2 中记住的自定义分辨率会自动迁移到自定义列表；如果旧版将 MacBook 尺寸保存为自定义分辨率，升级后会自动识别为内置 MacBook 预设。先从菜单栏退出旧版，再打开新版即可使用新功能。
+
+### 1.3 更新
+
+- 支持保存多个自定义分辨率，支持可选命名、编辑与删除，并立即持久化。
+- 新增「自定义」分类视图，并在菜单栏「切换分辨率」中展示已保存的自定义分辨率。
+- 新增 MacBook 预设分组，内置 MacBook Air 13"（`1280 × 832`）、MacBook Air 15"（`1440 × 932`）、MacBook Pro 14"（`1512 × 982`）和 MacBook Pro 16"（`1728 × 1117`）的 2× HiDPI 逻辑分辨率。
 
 ### 1.2 更新
 
